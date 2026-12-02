@@ -1,0 +1,41 @@
+name: PR Lint
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+jobs:
+  pr-lint:
+    name: Validate PR Title & Body
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check PR Title
+        uses: amannn/action-semantic-pull-request@v5
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            docs
+            ci
+            refactor
+            test
+            chore
+            build
+            perf
+
+      - name: Check PR Body
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const body = (context.payload.pull_request.body || "").trim();
+            if (!body) {
+              core.setFailed("PR description cannot be empty.");
+            }
+            const title = context.payload.pull_request.title || "";
+            const needsIssue = /^(feat|fix)(\(.+\))?:/i.test(title);
+            const hasIssueOrOptOut = /((Closes|Fixes|Resolves)\s+#\d+|Issue:\s*N\/A)/i.test(body);
+            if (needsIssue && !hasIssueOrOptOut) {
+              core.setFailed("feat/fix PRs must include 'Closes #<num>' or 'Issue: N/A'.");
+            }

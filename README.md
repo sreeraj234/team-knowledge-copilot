@@ -19,6 +19,20 @@ A permission-aware AI knowledge assistant that uses retrieval-augmented generati
 ### Option 1: Dev Container (Recommended)
 Open the repository in VS Code / Dev Containers. It provisions Python 3.12 and a `pgvector/pgvector:pg16` database service automatically.
 
+The dev container configures `DATABASE_URL=postgresql://copilot_user:dev_password@db:5432/copilot_db`.
+If you use Entra ID identities from `.env`, regenerate the synthetic seed with those principals before applying migrations:
+
+```bash
+python scripts/generate_synthetic_docs.py --from-settings
+```
+
+Apply the schema and seed migrations from the backend directory:
+
+```bash
+cd backend
+python -c "from app.db import apply_migrations, get_connection; conn = get_connection(register_pgvector=False); print(apply_migrations(conn)); conn.close()"
+```
+
 ### Option 2: Local Python Environment
 1. Copy `.env.example` to `.env` and fill in your Entra ID and `DATABASE_URL` values:
    ```bash
@@ -28,7 +42,16 @@ Open the repository in VS Code / Dev Containers. It provisions Python 3.12 and a
    ```bash
    pip install -r backend/requirements-dev.txt
    ```
-3. Run the API server from `backend/`:
+3. Start a PostgreSQL database with the `pgvector/pgvector:pg16` image and set `DATABASE_URL` to its connection URL. To use the repository's synthetic document data with Entra ID principals from `.env`, run:
+   ```bash
+   python scripts/generate_synthetic_docs.py --from-settings
+   ```
+4. Apply `backend/migrations/001_schema.sql` and `backend/migrations/002_seed.sql`:
+   ```bash
+   cd backend
+   python -c "from app.db import apply_migrations, get_connection; conn = get_connection(register_pgvector=False); print(apply_migrations(conn)); conn.close()"
+   ```
+5. Run the API server from `backend/`:
    ```bash
    uvicorn app.main:app --reload
    ```

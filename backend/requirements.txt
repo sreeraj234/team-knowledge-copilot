@@ -12,3 +12,6 @@ pgvector>=0.3
 
 # Reads settings from environment variables / .env
 pydantic-settings>=2.4
+
+# Structured LLM response validation
+jsonschema>=4.0,<5.0

@@ -322,3 +322,149 @@ def test_local_rejects_invalid_schema_response(monkeypatch):
 
     with pytest.raises(ValidationError):
         generate("Hello", json_schema=schema)
+
+
+def test_gemini_structured_output(monkeypatch):
+    monkeypatch.setattr(
+        "app.llm.get_settings",
+        lambda: Settings(
+            LLM_PROVIDER="gemini",
+            GEMINI_API_KEY="fake-test-key",
+            GEMINI_MODEL="test-model",
+        ),
+    )
+
+    schema = {
+        "type": "object",
+        "properties": {
+            "answer": {"type": "string"},
+            "citations": {
+                "type": "array",
+                "items": {"type": "string"},
+            },
+        },
+        "required": ["answer", "citations"],
+    }
+
+    payload = {
+        "answer": "Manager approval is required.",
+        "citations": ["DOC-001"],
+    }
+
+    mock_client = MagicMock()
+    mock_response = MagicMock()
+    mock_response.text = json.dumps(payload)
+    mock_response.usage_metadata.prompt_token_count = 40
+    mock_response.usage_metadata.candidates_token_count = 20
+
+    mock_client.models.generate_content.return_value = mock_response
+
+    monkeypatch.setattr(
+        "app.llm.genai.Client",
+        lambda **kwargs: mock_client,
+    )
+
+    response = generate("Hello", json_schema=schema)
+
+    assert json.loads(response.text) == payload
+    assert response.input_tokens == 40
+    assert response.output_tokens == 20
+
+    config = mock_client.models.generate_content.call_args.kwargs["config"]
+
+    if not isinstance(config, dict):
+        config = config.model_dump()
+
+    assert config["response_mime_type"] == "application/json"
+    assert config["response_json_schema"] == schema
+
+    mock_client.close.assert_called_once()
+
+
+def test_gemini_rejects_invalid_schema_response(monkeypatch):
+    monkeypatch.setattr(
+        "app.llm.get_settings",
+        lambda: Settings(
+            LLM_PROVIDER="gemini",
+            GEMINI_API_KEY="fake-test-key",
+            GEMINI_MODEL="test-model",
+        ),
+    )
+
+    schema = {
+        "type": "object",
+        "properties": {
+            "answer": {"type": "string"},
+        },
+        "required": ["answer"],
+    }
+
+    mock_client = MagicMock()
+    mock_response = MagicMock()
+    mock_response.text = '{"answer": 123}'
+    mock_response.usage_metadata.prompt_token_count = 10
+    mock_response.usage_metadata.candidates_token_count = 5
+
+    mock_client.models.generate_content.return_value = mock_response
+
+    monkeypatch.setattr(
+        "app.llm.genai.Client",
+        lambda **kwargs: mock_client,
+    )
+
+    with pytest.raises(ValidationError):
+        generate("Hello", json_schema=schema)
+
+    mock_client.close.assert_called_once()
+
+
+def test_gemini_missing_token_metadata(monkeypatch):
+    monkeypatch.setattr(
+        "app.llm.get_settings",
+        lambda: Settings(
+            LLM_PROVIDER="gemini",
+            GEMINI_API_KEY="fake-test-key",
+            GEMINI_MODEL="test-model",
+        ),
+    )
+
+    mock_client = MagicMock()
+    mock_response = MagicMock()
+    mock_response.text = "Hello"
+    mock_response.usage_metadata = None
+
+    mock_client.models.generate_content.return_value = mock_response
+
+    monkeypatch.setattr(
+        "app.llm.genai.Client",
+        lambda **kwargs: mock_client,
+    )
+
+    response = generate("Hello")
+
+    assert response.text == "Hello"
+    assert response.input_tokens is None
+    assert response.output_tokens is None
+
+    mock_client.close.assert_called_once()
+
+
+def test_local_missing_token_metadata(monkeypatch):
+    monkeypatch.setattr(
+        "app.llm.get_settings",
+        lambda: Settings(LLM_PROVIDER="local"),
+    )
+
+    mock_response = MagicMock()
+    mock_response.json.return_value = {
+        "response": "Hello",
+    }
+
+    mock_post = MagicMock(return_value=mock_response)
+    monkeypatch.setattr("app.llm.httpx.post", mock_post)
+
+    response = generate("Hello")
+
+    assert response.text == "Hello"
+    assert response.input_tokens is None
+    assert response.output_tokens is None

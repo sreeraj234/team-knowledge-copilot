@@ -57,6 +57,14 @@ python -c "from app.db import apply_migrations, get_connection; conn = get_conne
    ```
    Verify liveness at `GET /health`.
 
+## LLM Providers
+
+The backend supports stub, Gemini, and local Ollama providers
+through a common LLM adapter.
+
+See the [LLM Adapter documentation](docs/llm-adapter.md)
+for configuration, usage, testing, and data privacy requirements.
+
 ## Linting & Tests
 CI (`.github/workflows/ci.yml`) runs Ruff, Pytest against `pgvector/pgvector:pg16`, and TruffleHog secret scanning:
 

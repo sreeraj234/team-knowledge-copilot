@@ -1,8 +1,10 @@
 import json
+from unittest.mock import MagicMock
 
 import pytest
 from app.config import Settings
 from app.llm import LLMResponse, generate
+from google.genai import errors
 from jsonschema import ValidationError
 
 
@@ -74,3 +76,102 @@ def test_stub_rejects_incompatible_schema(monkeypatch):
 
     with pytest.raises(ValidationError):
         generate("Hello", json_schema=schema)
+
+
+def test_gemini_response(monkeypatch):
+    monkeypatch.setattr(
+        "app.llm.get_settings",
+        lambda: Settings(
+            LLM_PROVIDER="gemini",
+            GEMINI_API_KEY="fake-test-key",
+            GEMINI_MODEL="test-model",
+        ),
+    )
+
+    mock_client = MagicMock()
+
+    mock_response = MagicMock()
+    mock_response.text = "Manager approval is required."
+    mock_response.usage_metadata.prompt_token_count = 25
+    mock_response.usage_metadata.candidates_token_count = 12
+
+    mock_client.models.generate_content.return_value = mock_response
+
+    mock_client_factory = MagicMock(return_value=mock_client)
+
+    monkeypatch.setattr(
+        "app.llm.genai.Client",
+        mock_client_factory,
+    )
+
+    response = generate("What is the deployment policy?")
+
+    assert response.text == "Manager approval is required."
+    assert response.input_tokens == 25
+    assert response.output_tokens == 12
+    assert response.latency_ms >= 0
+
+    mock_client.models.generate_content.assert_called_once_with(
+        model="test-model",
+        contents="What is the deployment policy?",
+        config=None,
+    )
+
+    mock_client.close.assert_called_once()
+
+    # Verify retry configuration
+    http_options = mock_client_factory.call_args.kwargs["http_options"]
+
+    assert http_options.timeout == 30000
+    assert http_options.retry_options.attempts == 4
+    assert http_options.retry_options.initial_delay == 1.0
+    assert http_options.retry_options.exp_base == 2.0
+    assert http_options.retry_options.http_status_codes == [429]
+
+
+def test_gemini_missing_api_key(monkeypatch):
+    monkeypatch.setattr(
+        "app.llm.get_settings",
+        lambda: Settings(
+            LLM_PROVIDER="gemini",
+            GEMINI_API_KEY="",
+            GEMINI_MODEL="test-model",
+        ),
+    )
+
+    with pytest.raises(ValueError, match="GEMINI_API_KEY"):
+        generate("Hello")
+
+
+def test_gemini_rate_limit_exhausted(monkeypatch):
+    monkeypatch.setattr(
+        "app.llm.get_settings",
+        lambda: Settings(
+            LLM_PROVIDER="gemini",
+            GEMINI_API_KEY="fake-test-key",
+            GEMINI_MODEL="test-model",
+        ),
+    )
+
+    mock_client = MagicMock()
+
+    mock_client.models.generate_content.side_effect = errors.ClientError(
+        429,
+        {
+            "error": {
+                "code": 429,
+                "message": "Quota exceeded",
+                "status": "RESOURCE_EXHAUSTED",
+            }
+        },
+    )
+
+    monkeypatch.setattr(
+        "app.llm.genai.Client",
+        lambda **kwargs: mock_client,
+    )
+
+    with pytest.raises(RuntimeError, match="quota exceeded"):
+        generate("Hello")
+
+    mock_client.close.assert_called_once()

@@ -43,6 +43,16 @@ class Settings(BaseSettings):
         alias="LLM_PROVIDER",
     )
 
+    gemini_api_key: str = Field(
+        default="",
+        alias="GEMINI_API_KEY",
+    )
+
+    gemini_model: str = Field(
+        default="",
+        alias="GEMINI_MODEL",
+    )
+
     # Scopes
     graph_scopes: list[str] = Field(
         default_factory=lambda: ["https://graph.microsoft.com/User.Read"]

@@ -15,3 +15,6 @@ pydantic-settings>=2.4
 
 # Structured LLM response validation
 jsonschema>=4.0,<5.0
+
+# Gemini SDK
+google-genai

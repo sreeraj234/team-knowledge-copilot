@@ -53,6 +53,22 @@ class Settings(BaseSettings):
         alias="GEMINI_MODEL",
     )
 
+    # Local LLM configuration
+    local_llm_base_url: str = Field(
+        default="http://localhost:11434",
+        alias="LOCAL_LLM_BASE_URL",
+    )
+
+    local_llm_model: str = Field(
+        default="mistral:latest",
+        alias="LOCAL_LLM_MODEL",
+    )
+
+    local_llm_timeout: float = Field(
+        default=120.0,
+        alias="LOCAL_LLM_TIMEOUT",
+    )
+
     # Scopes
     graph_scopes: list[str] = Field(
         default_factory=lambda: ["https://graph.microsoft.com/User.Read"]

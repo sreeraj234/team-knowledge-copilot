@@ -2,6 +2,7 @@ import json
 from dataclasses import dataclass
 from time import perf_counter
 
+import httpx
 from google import genai
 from google.genai import errors, types
 from jsonschema import validate
@@ -29,6 +30,9 @@ def generate(
 
     if provider == "gemini":
         return _generate_gemini(prompt, json_schema)
+
+    if provider == "local":
+        return _generate_local(prompt, json_schema)
 
     raise NotImplementedError(f"Provider '{provider}' is not implemented yet.")
 
@@ -134,5 +138,59 @@ def _generate_gemini(
         text=text,
         input_tokens=usage.prompt_token_count if usage else None,
         output_tokens=usage.candidates_token_count if usage else None,
+        latency_ms=latency_ms,
+    )
+
+
+def _generate_local(
+    prompt: str,
+    json_schema: dict | None = None,
+) -> LLMResponse:
+
+    settings = get_settings()
+
+    url = f"{settings.local_llm_base_url.rstrip('/')}/api/generate"
+
+    payload = {
+        "model": settings.local_llm_model,
+        "prompt": prompt,
+        "stream": False,
+    }
+
+    if json_schema is not None:
+        payload["format"] = json_schema
+
+    start = perf_counter()
+
+    try:
+        response = httpx.post(
+            url,
+            json=payload,
+            timeout=settings.local_llm_timeout,
+        )
+
+        response.raise_for_status()
+
+    except httpx.TimeoutException as exc:
+        raise RuntimeError("Local LLM request timed out.") from exc
+
+    except httpx.HTTPError as exc:
+        raise RuntimeError("Local LLM request failed.") from exc
+
+    latency_ms = (perf_counter() - start) * 1000
+
+    data = response.json()
+    text = data["response"]
+
+    if json_schema is not None:
+        validate(
+            instance=json.loads(text),
+            schema=json_schema,
+        )
+
+    return LLMResponse(
+        text=text,
+        input_tokens=data.get("prompt_eval_count"),
+        output_tokens=data.get("eval_count"),
         latency_ms=latency_ms,
     )

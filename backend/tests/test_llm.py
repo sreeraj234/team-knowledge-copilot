@@ -175,3 +175,150 @@ def test_gemini_rate_limit_exhausted(monkeypatch):
         generate("Hello")
 
     mock_client.close.assert_called_once()
+
+
+def test_local_response(monkeypatch):
+    monkeypatch.setattr(
+        "app.llm.get_settings",
+        lambda: Settings(
+            LLM_PROVIDER="local",
+            LOCAL_LLM_BASE_URL="http://localhost:11434",
+            LOCAL_LLM_MODEL="test-model",
+            LOCAL_LLM_TIMEOUT=120.0,
+        ),
+    )
+
+    mock_response = MagicMock()
+    mock_response.json.return_value = {
+        "response": "Manager approval is required.",
+        "prompt_eval_count": 25,
+        "eval_count": 8,
+    }
+
+    mock_post = MagicMock(return_value=mock_response)
+
+    monkeypatch.setattr(
+        "app.llm.httpx.post",
+        mock_post,
+    )
+
+    response = generate("What is the deployment policy?")
+
+    assert isinstance(response, LLMResponse)
+    assert response.text == "Manager approval is required."
+    assert response.input_tokens == 25
+    assert response.output_tokens == 8
+    assert response.latency_ms >= 0
+
+    mock_post.assert_called_once_with(
+        "http://localhost:11434/api/generate",
+        json={
+            "model": "test-model",
+            "prompt": "What is the deployment policy?",
+            "stream": False,
+        },
+        timeout=120.0,
+    )
+
+    mock_response.raise_for_status.assert_called_once()
+
+
+def test_local_connection_error(monkeypatch):
+    import httpx
+
+    monkeypatch.setattr(
+        "app.llm.get_settings",
+        lambda: Settings(LLM_PROVIDER="local"),
+    )
+
+    mock_post = MagicMock(side_effect=httpx.ConnectError("Connection refused"))
+
+    monkeypatch.setattr("app.llm.httpx.post", mock_post)
+
+    with pytest.raises(RuntimeError, match="Local LLM request failed"):
+        generate("Hello")
+
+    mock_post.assert_called_once()
+
+
+def test_local_timeout(monkeypatch):
+    import httpx
+
+    monkeypatch.setattr(
+        "app.llm.get_settings",
+        lambda: Settings(LLM_PROVIDER="local"),
+    )
+
+    mock_post = MagicMock(side_effect=httpx.ReadTimeout("Request timed out"))
+
+    monkeypatch.setattr("app.llm.httpx.post", mock_post)
+
+    with pytest.raises(RuntimeError, match="Local LLM request timed out"):
+        generate("Hello")
+
+    mock_post.assert_called_once()
+
+
+def test_local_structured_output(monkeypatch):
+    monkeypatch.setattr(
+        "app.llm.get_settings",
+        lambda: Settings(LLM_PROVIDER="local"),
+    )
+
+    schema = {
+        "type": "object",
+        "properties": {
+            "answer": {"type": "string"},
+            "citations": {
+                "type": "array",
+                "items": {"type": "string"},
+            },
+        },
+        "required": ["answer", "citations"],
+    }
+
+    payload = {
+        "answer": "Manager approval is required.",
+        "citations": ["DOC-001"],
+    }
+
+    mock_response = MagicMock()
+    mock_response.json.return_value = {
+        "response": json.dumps(payload),
+        "prompt_eval_count": 40,
+        "eval_count": 20,
+    }
+
+    mock_post = MagicMock(return_value=mock_response)
+    monkeypatch.setattr("app.llm.httpx.post", mock_post)
+
+    response = generate("Hello", json_schema=schema)
+
+    assert json.loads(response.text) == payload
+    assert mock_post.call_args.kwargs["json"]["format"] == schema
+
+
+def test_local_rejects_invalid_schema_response(monkeypatch):
+    monkeypatch.setattr(
+        "app.llm.get_settings",
+        lambda: Settings(LLM_PROVIDER="local"),
+    )
+
+    schema = {
+        "type": "object",
+        "properties": {
+            "answer": {"type": "string"},
+        },
+        "required": ["answer"],
+    }
+
+    mock_response = MagicMock()
+    mock_response.json.return_value = {
+        "response": '{"answer": 123}',
+    }
+
+    mock_post = MagicMock(return_value=mock_response)
+    monkeypatch.setattr("app.llm.httpx.post", mock_post)
+
+    with pytest.raises(ValidationError):
+        generate("Hello", json_schema=schema)

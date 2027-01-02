@@ -1,5 +1,6 @@
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -35,6 +36,38 @@ class Settings(BaseSettings):
 
     # Database
     database_url: str = Field(default="", alias="DATABASE_URL")
+
+    # LLM configuration
+    llm_provider: Literal["gemini", "local", "stub"] = Field(
+        default="stub",
+        alias="LLM_PROVIDER",
+    )
+
+    gemini_api_key: str = Field(
+        default="",
+        alias="GEMINI_API_KEY",
+    )
+
+    gemini_model: str = Field(
+        default="",
+        alias="GEMINI_MODEL",
+    )
+
+    # Local LLM configuration
+    local_llm_base_url: str = Field(
+        default="http://localhost:11434",
+        alias="LOCAL_LLM_BASE_URL",
+    )
+
+    local_llm_model: str = Field(
+        default="mistral:latest",
+        alias="LOCAL_LLM_MODEL",
+    )
+
+    local_llm_timeout: float = Field(
+        default=120.0,
+        alias="LOCAL_LLM_TIMEOUT",
+    )
 
     # Scopes
     graph_scopes: list[str] = Field(

@@ -34,7 +34,7 @@
 - **Vector:** An attacker presents an expired JWT, a token issued by an untrusted tenant/issuer, or a token minted for a different application (`aud` mismatch) to impersonate a user or trigger OBO exchange.
 - **Mitigation:**
   - Validate JWT signature against Entra ID JWKS, enforcing `iss` (configured tenant), `aud` (`API_CLIENT_ID`), and `exp`/`nbf` claims on every request.
-  - Perform MSAL OBO exchange strictly with the validated user assertion and least-privilege Microsoft Graph scopes (`User.Read`, `GroupMember.Read.All`).
+  - Perform MSAL OBO exchange strictly with the validated user assertion and least-privilege Microsoft Graph scope (`User.Read`).
   - Never accept raw `oid`, `tid`, or `groups` from request headers or query parameters.
 
 ### Threat 3: Indirect Prompt Injection via Indexed Documents
